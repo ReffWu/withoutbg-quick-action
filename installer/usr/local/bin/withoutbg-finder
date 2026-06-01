@@ -1,0 +1,108 @@
+#!/bin/zsh
+set -u
+
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+export LANG="${LANG:-en_US.UTF-8}"
+
+APP_NAME="WithoutBG Quick Action"
+APP_DIR="$HOME/Library/Application Support/WithoutBGQuickAction"
+VENV="$APP_DIR/venv"
+LOG_DIR="$APP_DIR/logs"
+LOG_FILE="$LOG_DIR/withoutbg.log"
+
+mkdir -p "$LOG_DIR"
+: > "$LOG_FILE"
+
+notify() {
+  /usr/bin/osascript -e "display notification \"$1\" with title \"$APP_NAME\"" >/dev/null 2>&1 || true
+}
+
+show_error() {
+  /usr/bin/osascript -e "display dialog \"$1\" buttons {\"OK\"} default button \"OK\" with title \"$APP_NAME\"" >/dev/null 2>&1 || true
+}
+
+log() {
+  print -- "$1" >> "$LOG_FILE"
+}
+
+ensure_withoutbg() {
+  if [[ -x "$VENV/bin/withoutbg" ]]; then
+    return 0
+  fi
+
+  notify "Installing local withoutbg runtime..."
+  mkdir -p "$APP_DIR"
+
+  if ! /usr/bin/python3 -m venv "$VENV" >> "$LOG_FILE" 2>&1; then
+    show_error "Could not create Python environment. Log: $LOG_FILE"
+    return 1
+  fi
+
+  if ! "$VENV/bin/python" -m pip install -U pip withoutbg >> "$LOG_FILE" 2>&1; then
+    show_error "Could not install withoutbg. Check your internet connection. Log: $LOG_FILE"
+    return 1
+  fi
+}
+
+collect_images() {
+  typeset -ga files
+  files=()
+
+  for item in "$@"; do
+    if [[ -d "$item" ]]; then
+      while IFS= read -r -d '' file; do
+        files+=("$file")
+      done < <(/usr/bin/find "$item" -maxdepth 1 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) -print0)
+    elif [[ -f "$item" ]]; then
+      case "${item:l}" in
+        *.png|*.jpg|*.jpeg|*.webp) files+=("$item") ;;
+        *) log "Skipped unsupported file: $item" ;;
+      esac
+    fi
+  done
+}
+
+if [[ $# -eq 0 ]]; then
+  show_error "Select one or more PNG, JPG, JPEG, or WebP images in Finder first."
+  exit 1
+fi
+
+ensure_withoutbg || exit 1
+collect_images "$@"
+
+if [[ ${#files[@]} -eq 0 ]]; then
+  show_error "No PNG, JPG, JPEG, or WebP images were found."
+  exit 1
+fi
+
+count=0
+last_output_dir=""
+notify "Removing background from ${#files[@]} image(s)..."
+
+for file in "${files[@]}"; do
+  dir="${file:h}"
+  base="${file:t:r}"
+  output="$dir/$base-transparent.png"
+  last_output_dir="$dir"
+
+  log "Processing: $file"
+  if "$VENV/bin/withoutbg" "$file" --output "$output" >> "$LOG_FILE" 2>&1; then
+    if [[ -f "$output" ]]; then
+      count=$((count + 1))
+      log "Saved: $output"
+    else
+      log "withoutbg returned success but output file is missing: $output"
+    fi
+  else
+    log "Failed: $file"
+  fi
+done
+
+if [[ "$count" -eq 0 ]]; then
+  show_error "No transparent PNG was created. Log: $LOG_FILE"
+  exit 1
+fi
+
+/usr/bin/open "$last_output_dir" >/dev/null 2>&1 || true
+notify "Done: $count transparent PNG(s)"

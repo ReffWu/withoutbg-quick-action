@@ -1,0 +1,22 @@
+name: Build macOS package
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build package
+        run: ./tools/build-pkg.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: withoutbg-quick-action-pkg
+          path: dist/*.pkg

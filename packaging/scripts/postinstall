@@ -1,0 +1,7 @@
+#!/bin/zsh
+set -u
+
+/bin/chmod 755 /usr/local/bin/withoutbg-finder 2>/dev/null || true
+/System/Library/CoreServices/pbs -flush 2>/dev/null || true
+
+exit 0
